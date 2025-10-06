@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Digital 3D Equipment Visualization - Prototype (TNGCP-1)</title>
+  <style>
+    :root{--bg:#0b0f14;--panel:#0f1720;--accent:#1ea7ff;--muted:#9aa6b2;--card:#0b1720}
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#07101a 0%, #07121a 100%);font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;color:#e6eef6}
+    #app{display:grid;grid-template-columns:360px 1fr;gap:18px;height:100vh;padding:18px;box-sizing:border-box}
+    .sidebar{background:var(--panel);padding:18px;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,0.6);display:flex;flex-direction:column;gap:12px}
+    h1{font-size:16px;margin:0 0 6px 0;color:#fff}
+    .subtitle{color:var(--muted);font-size:13px;margin-bottom:6px}
+    .device-list{display:flex;flex-direction:column;gap:8px}
+    .device-btn{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:10px;border-radius:8px;color:#dfeefb;cursor:pointer;text-align:left}
+    .device-btn.active{border-color:var(--accent);box-shadow:0 4px 18px rgba(30,167,255,0.08);background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent)}
+    .info{background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);padding:10px;border-radius:8px;font-size:13px;color:var(--muted);line-height:1.4}
+    .footer{margin-top:auto;font-size:12px;color:var(--muted)}
+    .canvas-card{background:var(--card);border-radius:12px;padding:10px;position:relative;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,0.6)}
+    #canvas-container{width:100%;height:calc(100vh - 56px - 36px - 36px);border-radius:8px;overflow:hidden}
+    .topbar{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+    .btn{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px;border-radius:8px;color:#dfeefb;cursor:pointer;font-size:13px}
+    .hint{position:absolute;right:12px;top:12px;background:rgba(0,0,0,0.45);padding:8px;border-radius:8px;font-size:12px;color:var(--muted)}
+    .info-panel{position:absolute;left:18px;bottom:18px;background:linear-gradient(180deg, rgba(3,7,10,0.7), rgba(3,7,10,0.55));padding:12px;border-radius:10px;min-width:280px;border:1px solid rgba(255,255,255,0.03);backdrop-filter: blur(6px)}
+    .info-panel h3{margin:0 0 6px 0;font-size:14px}
+    .info-row{font-size:13px;color:var(--muted);margin-bottom:6px}
+    .hotspot{display:inline-block;background:var(--accent);color:#02101a;padding:6px 8px;border-radius:6px;font-weight:600;cursor:pointer;margin-right:6px;font-size:12px}
+    @media(max-width:900px){#app{grid-template-columns:1fr;height:100vh;padding:10px} .sidebar{display:none} .info-panel{min-width:220px} #canvas-container{height:calc(100vh - 30px)}}
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="sidebar">
+      <div>
+        <h1>Digital 3D Equipment Viewer</h1>
+        <div class="subtitle">Prototype for TNGCP-1</div>
+      </div>
+
+      <div class="device-list" role="tablist" aria-label="Device list">
+        <button class="device-btn active" data-device="pressure" id="btn-pressure">Pressure Transmitter</button>
+        <button class="device-btn" data-device="controlvalve" id="btn-valve">Control Valve</button>
+        <button class="device-btn" data-device="solenoid" id="btn-solenoid">Solenoid Valve</button>
+      </div>
+
+      <div class="info">
+        <strong>How to use</strong><br>
+        - Rotate: drag<br>
+        - Zoom: scroll / pinch<br>
+        - Tap/click hotspots for details<br>
+      </div>
+
+      <div class="info" aria-live="polite" id="selected-info">
+        <strong>Selected:</strong><br>
+        Pressure Transmitter
+      </div>
+
+      <div class="footer">Prepared by: Nasser Alqahtani — TNGCP-1</div>
+    </div>
+
+    <div class="canvas-card">
+      <div class="topbar">
+        <button class="btn" id="resetCam">Reset View</button>
+        <button class="btn" id="screenshot">Download Screenshot</button>
+        <div style="flex:1"></div>
+        <div style="color:var(--muted);font-size:13px">Prototype (approximate models)</div>
+      </div>
+
+      <div id="canvas-container"></div>
+
+      <div class="hint">Rotate • Zoom • Tap</div>
+
+      <div class="info-panel" id="infoPanel" aria-live="polite">
+        <h3 id="deviceTitle">Pressure Transmitter</h3>
+        <div class="info-row"><strong>Function:</strong> Measure pressure and output 4–20 mA signal proportional to process pressure.</div>
+        <div class="info-row"><strong>Signal Range:</strong> 4–20 mA (typical). Example range: 0–100 bar (custom).</div>
+        <div class="info-row"><strong>Common issues:</strong> Wiring faults, calibration drift, process media clogging.</div>
+        <div class="info-row"><strong>Maintenance tips:</strong> Calibrate periodically, check flange seals and impulse lines.</div>
+        <div style="margin-top:8px">
+          <span class="hotspot" id="hot-body">Body</span>
+          <span class="hotspot" id="hot-sensor">Sensor</span>
+          <span class="hotspot" id="hot-flange">Flange</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Three.js from CDN (non-module) to allow file:// usage in most modern browsers -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r146/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r146/examples/js/controls/OrbitControls.js"></script>
+
+  <script>
+  (function(){
+    // Basic scene setup
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x07121a);
+
+    const renderer = new THREE.WebGLRenderer({antialias:true, alpha:false});
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    const camera = new THREE.PerspectiveCamera(40, container.clientWidth/container.clientHeight, 0.1, 2000);
+    camera.position.set(0, 60, 140);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.12;
+    controls.minDistance = 20;
+    controls.maxDistance = 500;
+    controls.target.set(0,20,0);
+
+    // Lights
+    const amb = new THREE.AmbientLight(0xffffff, 0.45);
+    scene.add(amb);
+    const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+    dir.position.set(50, 120, 50);
+    scene.add(dir);
+    const hemi = new THREE.HemisphereLight(0x446688, 0x080820, 0.2);
+    scene.add(hemi);
+
+    // Floor / platform
+    const grid = new THREE.GridHelper(400, 40, 0x20313b, 0x10171b);
+    grid.position.y = 0;
+    grid.material.opacity = 0.6;
+    grid.material.transparent = true;
+    scene.add(grid);
+
+    // Materials
+    const matMetal = new THREE.MeshStandardMaterial({color:0xb0bcc6, metalness:0.8, roughness:0.25});
+    const matDark = new THREE.MeshStandardMaterial({color:0x24313a, metalness:0.2, roughness:0.6});
+    const matAccent = new THREE.MeshStandardMaterial({color:0x1ea7ff, metalness:0.6, roughness:0.3});
+    const matYellow = new THREE.MeshStandardMaterial({color:0xffc857, metalness:0.2, roughness:0.5});
+
+    // Groups for each device
+    const devices = {};
+    const root = new THREE.Group();
+    scene.add(root);
+
+    // --- Pressure Transmitter (approximate) ---
+    const presGroup = new THREE.Group();
+    // main body
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(16,16,24,48), matMetal);
+    body.rotation.x = Math.PI/2;
+    body.castShadow = true;
+    presGroup.add(body);
+    // cap
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(17,17,4,32), matDark);
+    cap.position.set(0,14,0);
+    cap.rotation.x = Math.PI/2;
+    presGroup.add(cap);
+    // sensor nipple
+    const nipple = new THREE.Mesh(new THREE.ConeGeometry(6,12,24), matMetal);
+    nipple.position.set(0,-16,0);
+    nipple.rotation.x = -Math.PI/2;
+    presGroup.add(nipple);
+    // mounting bracket
+    const bracket = new THREE.Mesh(new THREE.TorusGeometry(12,2,16,64), matDark);
+    bracket.position.set(0,0,12);
+    bracket.rotation.x = Math.PI/2;
+    presGroup.add(bracket);
+    presGroup.position.set(0,20,0);
+    presGroup.name = "Pressure Transmitter";
+    devices['pressure'] = presGroup;
+    root.add(presGroup);
+
+    // --- Control Valve (approximate) ---
+    const valveGroup = new THREE.Group();
+    // valve body (horizontal cylinder)
+    const valveBody = new THREE.Mesh(new THREE.CylinderGeometry(18,18,60,48), matDark);
+    valveBody.rotation.z = Math.PI/2;
+    valveBody.castShadow = true;
+    valveGroup.add(valveBody);
+    // flanges
+    const flangeL = new THREE.Mesh(new THREE.CylinderGeometry(22,22,6,40), matMetal);
+    flangeL.position.set(-32,0,0);
+    flangeL.rotation.z = Math.PI/2;
+    valveGroup.add(flangeL);
+    const flangeR = flangeL.clone();
+    flangeR.position.set(32,0,0);
+    valveGroup.add(flangeR);
+    // actuator (top)
+    const actuator = new THREE.Mesh(new THREE.BoxGeometry(30,20,18), matMetal);
+    actuator.position.set(0,28,0);
+    valveGroup.add(actuator);
+    // stem
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(2.5,2.5,32,16), matAccent);
+    stem.position.set(0,6,0);
+    valveGroup.add(stem);
+    // handwheel
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(12,1.6,16,64), matYellow);
+    wheel.position.set(0,42,0);
+    wheel.rotation.x = Math.PI/2;
+    valveGroup.add(wheel);
+    valveGroup.position.set(0,20,0);
+    valveGroup.visible = false;
+    valveGroup.name = "Control Valve";
+    devices['controlvalve'] = valveGroup;
+    root.add(valveGroup);
+
+    // --- Solenoid Valve (approximate) ---
+    const solGroup = new THREE.Group();
+    const solBody = new THREE.Mesh(new THREE.BoxGeometry(36,20,20), matDark);
+    solBody.castShadow = true;
+    solGroup.add(solBody);
+    // inlet/outlet pipe (cylinders through body)
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(6,6,44,24), matMetal);
+    pipe.rotation.z = Math.PI/2;
+    pipe.position.set(0,0,0);
+    solGroup.add(pipe);
+    // coil housing
+    const coil = new THREE.Mesh(new THREE.CylinderGeometry(10,10,18,24), matAccent);
+    coil.rotation.x = Math.PI/2;
+    coil.position.set(0,18,0);
+    solGroup.add(coil);
+    // connector
+    const connector = new THREE.Mesh(new THREE.BoxGeometry(10,6,8), matMetal);
+    connector.position.set(0,30,0);
+    solGroup.add(connector);
+    solGroup.position.set(0,20,0);
+    solGroup.visible = false;
+    solGroup.name = "Solenoid Valve";
+    devices['solenoid'] = solGroup;
+    root.add(solGroup);
+
+    // Helper: create interactive hotspots (simple spheres) attached to each group
+    function addHotspots(group, list){
+      group.userData.hotspots = [];
+      list.forEach(h => {
+        const s = new THREE.Mesh(new THREE.SphereGeometry(2.6,12,12), matAccent);
+        s.position.copy(h.pos);
+        s.userData = {id: h.id, text: h.text};
+        group.add(s);
+        group.userData.hotspots.push(s);
+      });
+    }
+
+    addHotspots(presGroup, [
+      {id:'body', pos:new THREE.Vector3(0,0,6), text:'Transmitter body: houses electronics & sensor.'},
+      {id:'sensor', pos:new THREE.Vector3(0,-10,0), text:'Sensing diaphragm/port - connects to process via impulse line.'},
+      {id:'flange', pos:new THREE.Vector3(0,0,12), text:'Mounting/flange for panel attachment.'}
+    ]);
+
+    addHotspots(valveGroup, [
+      {id:'valveBody', pos:new THREE.Vector3(0,0,0), text:'Valve body: flow path & internal plug/seat.'},
+      {id:'actuator', pos:new THREE.Vector3(0,32,0), text:'Actuator/positioner: controls plug position.'},
+      {id:'flange', pos:new THREE.Vector3(32,0,0), text:'Flange: connection to pipe.'}
+    ]);
+
+    addHotspots(solGroup, [
+      {id:'solBody', pos:new THREE.Vector3(0,0,6), text:'Solenoid body: contains spool and ports.'},
+      {id:'coil', pos:new THREE.Vector3(0,22,0), text:'Coil/actuator: energized to move spool.'},
+      {id:'connector', pos:new THREE.Vector3(0,30,0), text:'Electrical connector for wiring.'}
+    ]);
+
+    // Raycaster for clicks
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    function onPointer(e){
+      const rect = renderer.domElement.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const intersects = raycaster.intersectObjects(root.children, true);
+      if(intersects.length>0){
+        const hit = intersects[0].object;
+        if(hit.userData && hit.userData.text){
+          showMessage(hit.userData.text);
+        }
+      }
+    }
+    renderer.domElement.addEventListener('click', onPointer);
+    renderer.domElement.addEventListener('touchstart', function(e){ onPointer(e); }, {passive:true});
+
+    // UI handlers
+    const btnPressure = document.getElementById('btn-pressure');
+    const btnValve = document.getElementById('btn-valve');
+    const btnSol = document.getElementById('btn-solenoid');
+    const infoPanel = document.getElementById('infoPanel');
+    const deviceTitle = document.getElementById('deviceTitle');
+    const selectedInfo = document.getElementById('selected-info');
+    const hotBody = document.getElementById('hot-body');
+    const hotSensor = document.getElementById('hot-sensor');
+    const hotFlange = document.getElementById('hot-flange');
+
+    function setActive(deviceKey){
+      Object.keys(devices).forEach(k=> devices[k].visible = false);
+      if(devices[deviceKey]) devices[deviceKey].visible = true;
+      // update sidebar active
+      document.querySelectorAll('.device-btn').forEach(b=>b.classList.remove('active'));
+      document.querySelector(`[data-device="${deviceKey}"]`)?.classList.add('active');
+      // update info panel
+      selectedInfo.innerHTML = '<strong>Selected:</strong><br>' + (devices[deviceKey].name || deviceKey);
+      deviceTitle.textContent = devices[deviceKey].name || deviceKey;
+      if(deviceKey === 'pressure'){
+        infoPanel.querySelector('.info-row:nth-child(2)').innerHTML = '<strong>Signal Range:</strong> 4–20 mA (typical). Example: 0–100 bar.';
+        infoPanel.querySelector('.info-row:nth-child(1)').innerHTML = '<strong>Function:</strong> Measure pressure and output 4–20 mA signal proportional to process pressure.';
+      } else if(deviceKey === 'controlvalve'){
+        infoPanel.querySelector('.info-row:nth-child(1)').innerHTML = '<strong>Function:</strong> Control flow/pressure by modulating valve plug position.';
+        infoPanel.querySelector('.info-row:nth-child(2)').innerHTML = '<strong>Actuator:</strong> Pneumatic/electric actuator with positioner; signals: 4–20 mA or digital.';
+      } else if(deviceKey === 'solenoid'){
+        infoPanel.querySelector('.info-row:nth-child(1)').innerHTML = '<strong>Function:</strong> Electrically-actuated valve used for on/off control.';
+        infoPanel.querySelector('.info-row:nth-child(2)').innerHTML = '<strong>Electrical:</strong> Typically 24VDC coil; check coil rating and wiring.';
+      }
+      // small reset of controls target
+      controls.reset();
+      controls.target.set(0,20,0);
+    }
+
+    btnPressure.addEventListener('click', ()=> setActive('pressure'));
+    btnValve.addEventListener('click', ()=> setActive('controlvalve'));
+    btnSol.addEventListener('click', ()=> setActive('solenoid'));
+
+    // hotspots clickable UI to highlight specific part (scrolls camera)
+    hotBody.onclick = ()=> highlightHotspot('body');
+    hotSensor.onclick = ()=> highlightHotspot('sensor');
+    hotFlange.onclick = ()=> highlightHotspot('flange');
+
+    function highlightHotspot(id){
+      // map id to current visible group's hotspot
+      const visKey = Object.keys(devices).find(k=> devices[k].visible);
+      if(!visKey) return;
+      const grp = devices[visKey];
+      let targetHot = grp.userData.hotspots?.find(h=> h.userData.id.includes(id));
+      if(targetHot){
+        // simple camera tween-like move (instant)
+        const worldPos = new THREE.Vector3();
+        targetHot.getWorldPosition(worldPos);
+        // move camera to a position offset from hotspot
+        const dir = camera.position.clone().sub(controls.target).normalize();
+        camera.position.copy(worldPos.clone().add(new THREE.Vector3(0,20,60)));
+        controls.target.copy(worldPos);
+      } else {
+        showMessage('Hotspot not available for this device.');
+      }
+    }
+
+    // small message bubble
+    let msgTimeout = null;
+    function showMessage(text){
+      clearTimeout(msgTimeout);
+      const old = document.getElementById('msgBubble');
+      if(old) old.remove();
+      const el = document.createElement('div');
+      el.id = 'msgBubble';
+      el.style.position='absolute';
+      el.style.right='18px';
+      el.style.top='72px';
+      el.style.padding='10px';
+      el.style.background='rgba(2,8,12,0.8)';
+      el.style.border='1px solid rgba(30,167,255,0.12)';
+      el.style.borderRadius='8px';
+      el.style.color='#ccecff';
+      el.style.zIndex = 9999;
+      el.style.maxWidth = '320px';
+      el.textContent = text;
+      container.parentElement.appendChild(el);
+      msgTimeout = setTimeout(()=> el.remove(), 5000);
+    }
+
+    // Reset camera button
+    document.getElementById('resetCam').addEventListener('click', ()=>{
+      camera.position.set(0,60,140);
+      controls.target.set(0,20,0);
+      controls.update();
+    });
+
+    // Screenshot
+    document.getElementById('screenshot').addEventListener('click', ()=>{
+      renderer.render(scene, camera);
+      const dataURL = renderer.domElement.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataURL;
+      a.download = '3d_view_screenshot.png';
+      a.click();
+    });
+
+    // Responsive resize
+    window.addEventListener('resize', onWindowResize);
+    function onWindowResize(){
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+    }
+
+    // initial device
+    setActive('pressure');
+
+    // animate
+    function animate(){
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    // Keyboard shortcuts for quick testing
+    window.addEventListener('keydown', (e)=>{
+      if(e.key === '1') setActive('pressure');
+      if(e.key === '2') setActive('controlvalve');
+      if(e.key === '3') setActive('solenoid');
+    });
+
+    // quick message on load
+    setTimeout(()=> showMessage('Click a hotspot or use sidebar to switch devices.'), 1000);
+  })();
+  </script>
+</body>
+</html>
